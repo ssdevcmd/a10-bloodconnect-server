@@ -73,6 +73,32 @@ app.get("/donation-requests", async (req, res) => {
   res.send(result);
 });
 
+// details page api
+app.get("/donation-requests/:id", async (req, res) => {
+  const { id } = req.params;
+  const donationRequest = await bloodRequestCollection.findOne({ _id: new ObjectId(id) });
+  res.send(donationRequest);
+});
+
+app.patch("/donation-requests/:id/donate", async (req, res) => {
+  const { id } = req.params;
+  const { donorName, donorEmail, status } = req.body;
+
+  const result = await bloodRequestCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        status,
+        donorName,
+        donorEmail,
+      },
+    }
+  );
+
+  res.send({
+    success: result.modifiedCount > 0,
+  });
+});
 
 app.listen(port, () => {
   console.log(`Server running on port ${port}`)
