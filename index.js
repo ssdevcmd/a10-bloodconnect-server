@@ -40,6 +40,8 @@ run().catch(console.dir);
 
 const database = client.db('blood_connect_db');
 const bloodRequestCollection = database.collection('donation_requests');
+const usersCollection = database.collection('user');
+const fundingCollection = database.collection('funding_requests');
 
 //donation request related apis
 app.post("/donation-requests", async (req, res) => {
@@ -128,43 +130,99 @@ app.patch("/donation-requests/:id/donate", async (req, res) => {
   });
 });
 
-// Get logged-in user's requests
+// Get logged-in user's requests & filter by status with pagination
 app.get("/my-donation-requests", async (req, res) => {
-  try {
-    const { email, status } = req.query;
+  const { email, status = "all", page = 1, limit = 10 } = req.query;
 
-    if (!email) {
-      return res.status(400).send({
+  const query = {
+    requesterEmail: email,
+  };
+
+  if (status !== "all") {
+    query.status = status;
+  }
+
+  const currentPage = parseInt(page);
+  const pageSize = parseInt(limit);
+
+  const total = await bloodRequestCollection.countDocuments(query);
+
+  const requests = await bloodRequestCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .skip((currentPage - 1) * pageSize)
+    .limit(pageSize)
+    .toArray();
+
+  res.send({
+    requests,
+    total,
+    currentPage,
+    totalPages: Math.ceil(total / pageSize),
+  });
+});
+
+
+app.delete("/donation-requests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const query = {
+      _id: new ObjectId(id),
+    };
+
+    const result = await bloodRequestCollection.deleteOne(query);
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({
         success: false,
-        message: "Email is required",
+        message: "Donation request not found",
       });
     }
 
-    // Find requests created by the logged-in user
-    const query = {
-      requesterEmail: email,
-    };
-
-    if (status && status !== "all") {
-      query.status = status;
-    }
-
-    const requests = await bloodRequestCollection
-      .find(query)
-      .sort({ createdAt: -1 })
-      .toArray();
-
-    res.send(requests);
+    res.send({
+      success: true,
+      message: "Donation request deleted successfully",
+    });
   } catch (error) {
-    console.log(error);
+    console.error(error);
 
     res.status(500).send({
       success: false,
-      message: "Failed to fetch donation requests",
+      message: "Failed to delete donation request",
     });
   }
 });
 
+//dashboard statistics api
+app.get("/dashboard-stats", async (req, res) => {
+  try {
+    const totalRequests = await bloodRequestCollection.countDocuments();
+
+    const totalDonors = await usersCollection.countDocuments({
+      role: "donor",
+    });
+
+    const funding = await fundingCollection.find().toArray();
+
+    const totalFunding = funding.reduce(
+      (sum, item) => sum + Number(item.amount),
+      0
+    );
+
+    res.send({
+      totalRequests,
+      totalDonors,
+      totalFunding,
+    });
+  } catch (error) {
+    console.log(error);
+
+    res.status(500).send({
+      message: "Failed to load dashboard stats",
+    });
+  }
+});
 
 
 app.listen(port, () => {
