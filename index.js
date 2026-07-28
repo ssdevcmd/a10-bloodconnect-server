@@ -53,7 +53,6 @@ app.post("/donation-requests", async (req, res) => {
 
   res.status(201).send({
     success: true,
-    message: "Donation request created successfully",
     insertedId: result.insertedId,
   });
 });
@@ -80,6 +79,35 @@ app.get("/donation-requests/:id", async (req, res) => {
   res.send(donationRequest);
 });
 
+// edit-request api
+app.patch("/donation-requests/:id", async (req, res) => {
+  const { id } = req.params;
+
+  const updatedDoc = {
+    $set: {
+      recipientName: req.body.recipientName,
+      bloodGroup: req.body.bloodGroup,
+      district: req.body.district,
+      upazila: req.body.upazila,
+      hospitalName: req.body.hospitalName,
+      address: req.body.address,
+      date: req.body.date,
+      time: req.body.time,
+      reason: req.body.reason,
+    },
+  };
+
+  const result = await bloodRequestCollection.updateOne(
+    { _id: new ObjectId(id) },
+    updatedDoc
+  );
+
+  res.send({
+    success: true,
+    modifiedCount: result.modifiedCount,
+  });
+});
+
 app.patch("/donation-requests/:id/donate", async (req, res) => {
   const { id } = req.params;
   const { donorName, donorEmail, status } = req.body;
@@ -99,6 +127,45 @@ app.patch("/donation-requests/:id/donate", async (req, res) => {
     success: result.modifiedCount > 0,
   });
 });
+
+// Get logged-in user's requests
+app.get("/my-donation-requests", async (req, res) => {
+  try {
+    const { email, status } = req.query;
+
+    if (!email) {
+      return res.status(400).send({
+        success: false,
+        message: "Email is required",
+      });
+    }
+
+    // Find requests created by the logged-in user
+    const query = {
+      requesterEmail: email,
+    };
+
+    if (status && status !== "all") {
+      query.status = status;
+    }
+
+    const requests = await bloodRequestCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.send(requests);
+  } catch (error) {
+    console.log(error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to fetch donation requests",
+    });
+  }
+});
+
+
 
 app.listen(port, () => {
   console.log(`Server running on port ${port}`)
