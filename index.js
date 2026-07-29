@@ -258,6 +258,20 @@ app.get("/donation-requests", async (req, res) => {
 
 
 // user's api
+//
+app.post("/user", async (req, res) => {
+  try {
+    const user = req.body;
+
+    const result = await usersCollection.insertOne(user);
+
+    res.status(201).send(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ message: "Failed to save user." });
+  }
+});
+
 // 1. get all users data with status filter
 app.get("/user", async (req, res) => {
   const { status = "all" } = req.query;
@@ -299,7 +313,7 @@ app.patch("/user/:id/status", async (req, res) => {
   });
 });
 
-// 3.update role
+// 3.update users role
 app.patch("/user/:id/role", async (req, res) => {
   const { id } = req.params;
   const { role } = req.body;
@@ -316,6 +330,22 @@ app.patch("/user/:id/role", async (req, res) => {
   res.send({
     success: result.modifiedCount > 0,
   });
+});
+
+// search api for donors
+app.get("/search", async (req, res) => {
+  const { bloodGroup, district, upazila } = req.query;
+
+  const query = {
+    bloodGroup,
+    district,
+    upazila,
+    status: "active",
+  };
+
+  const result = await usersCollection.find(query).toArray();
+
+  res.send(result);
 });
 
 
