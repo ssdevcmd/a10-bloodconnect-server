@@ -258,6 +258,7 @@ app.get("/donation-requests", async (req, res) => {
 
 
 // user's api
+// 1. get all users data with status filter
 app.get("/user", async (req, res) => {
   const { status = "all" } = req.query;
 
@@ -279,7 +280,43 @@ app.get("/user", async (req, res) => {
   res.send(users);
 });
 
+// 2. block, unblock user
+app.patch("/user/:id/status", async (req, res) => {
+  const { id } = req.params;
+  const { banned } = req.body;
 
+  const result = await usersCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        banned,
+      },
+    }
+  );
+
+  res.send({
+    success: result.modifiedCount > 0,
+  });
+});
+
+// 3.update role
+app.patch("/user/:id/role", async (req, res) => {
+  const { id } = req.params;
+  const { role } = req.body;
+
+  const result = await usersCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        role,
+      },
+    }
+  );
+
+  res.send({
+    success: result.modifiedCount > 0,
+  });
+});
 
 
 app.listen(port, () => {
