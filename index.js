@@ -43,6 +43,7 @@ const bloodRequestCollection = database.collection('donation_requests');
 const usersCollection = database.collection('user');
 const fundingCollection = database.collection('funding_requests');
 
+
 //donation request related apis
 app.post("/donation-requests", async (req, res) => {
   const donationRequest = {
@@ -59,20 +60,6 @@ app.post("/donation-requests", async (req, res) => {
   });
 });
 
-// app.get("/donation-requests", async (req, res) => {
-//   const { status } = req.query;
-//   const query = status ? { status } : {};
-//   const donationRequests = await bloodRequestCollection.find(query).toArray();
-//   res.send(donationRequests);
-// });
-
-app.get("/donation-requests", async (req, res) => {
-  const result = await bloodRequestCollection
-    .find({ status: "pending" })
-    .toArray();
-
-  res.send(result);
-});
 
 // details page api
 app.get("/donation-requests/:id", async (req, res) => {
@@ -130,6 +117,31 @@ app.patch("/donation-requests/:id/donate", async (req, res) => {
   });
 });
 
+//
+app.patch("/donation-requests/:id/status", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    const result = await bloodRequestCollection.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: { status },
+      }
+    );
+
+    res.send({
+      success: result.modifiedCount > 0,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({
+      success: false,
+      message: "Failed to update status",
+    });
+  }
+});
+
 // Get logged-in user's requests & filter by status with pagination
 app.get("/my-donation-requests", async (req, res) => {
   const { email, status = "all", page = 1, limit = 10 } = req.query;
@@ -162,7 +174,7 @@ app.get("/my-donation-requests", async (req, res) => {
   });
 });
 
-
+// delete donation request
 app.delete("/donation-requests/:id", async (req, res) => {
   try {
     const { id } = req.params;
@@ -223,6 +235,51 @@ app.get("/dashboard-stats", async (req, res) => {
     });
   }
 });
+
+
+
+//
+app.get("/donation-requests", async (req, res) => {
+  const { status } = req.query;
+
+  const query = {};
+
+  if (status && status !== "all") {
+    query.status = status;
+  }
+
+  const result = await bloodRequestCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  res.send(result);
+});
+
+
+// user's api
+app.get("/user", async (req, res) => {
+  const { status = "all" } = req.query;
+
+  const query = {};
+
+  if (status === "active") {
+    query.banned = false;
+  }
+
+  if (status === "blocked") {
+    query.banned = true;
+  }
+
+  const users = await usersCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  res.send(users);
+});
+
+
 
 
 app.listen(port, () => {
