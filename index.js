@@ -6,6 +6,9 @@ require('dotenv').config();
 app.use(cors());
 app.use(express.json());
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const Stripe = require("stripe");
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 app.get('/', (req, res) => {
   res.send('BloodConnect Server is running...')
@@ -238,7 +241,7 @@ app.get("/dashboard-stats", async (req, res) => {
 
 
 
-//
+//get all donation requests with status filter
 app.get("/donation-requests", async (req, res) => {
   const { status } = req.query;
 
@@ -258,7 +261,7 @@ app.get("/donation-requests", async (req, res) => {
 
 
 // user's api
-//
+// create a new user
 app.post("/user", async (req, res) => {
   try {
     const user = req.body;
@@ -346,6 +349,87 @@ app.get("/search", async (req, res) => {
   const result = await usersCollection.find(query).toArray();
 
   res.send(result);
+});
+
+//funding request related apis
+// create a new funding request
+app.post("/fundings", async (req, res) => {
+  try {
+    const funding = req.body;
+
+    funding.createdAt = new Date();
+
+    const result = await fundingCollection.insertOne(funding);
+
+    res.status(201).send(result);
+  } catch (error) {
+    res.status(500).send({ message: "Failed to save funding." });
+  }
+});
+
+// get all funding requests
+app.get("/fundings", async (req, res) => {
+  const result = await fundingCollection
+    .find()
+    .sort({ createdAt: -1 })
+    .limit(6)
+    .toArray();
+
+  res.send(result);
+});
+
+app.get("/statistics", async (req, res) => {
+
+  const totalDonors = await fundingCollection.countDocuments();
+
+  const result = await fundingCollection
+    .aggregate([
+      {
+        $group: {
+          _id: null,
+          totalFunding: {
+            $sum: "$amount"
+          }
+        }
+      }
+    ])
+    .toArray();
+
+
+  res.send({
+    totalDonors,
+    totalFunding: result[0]?.totalFunding || 0,
+  });
+
+});
+
+// payments data
+app.post("/payments/verify", async (req, res) => {
+  try {
+    const { sessionId } = req.body;
+
+    // Retrieve the Stripe Checkout Session
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+    console.log("Metadata:", session.metadata);
+
+    const funding = {
+      name: session.metadata.name,
+      email: session.metadata.email,
+      image: session.metadata.image,
+      role: session.metadata.role,
+      amount: session.amount_total / 100,
+      transactionId: session.id,
+      createdAt: new Date(),
+    };
+
+    const result = await fundingCollection.insertOne(funding);
+
+    res.send(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ message: "Payment verification failed." });
+  }
 });
 
 
