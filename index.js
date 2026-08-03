@@ -7,6 +7,7 @@ app.use(cors());
 app.use(express.json());
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const Stripe = require("stripe");
+const { createRemoteJWKSet, jwtVerify } = require('jose-cjs');
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -27,13 +28,52 @@ const client = new MongoClient(uri, {
   }
 });
 
+const JWKS = createRemoteJWKSet(
+  new URL(`${process.env.BETTER_AUTH_URL}/api/auth/jwks`)
+);
+
+// verify token middleware
+const verifyToken = async (req, res, next) => {
+  const authHeader = req?.headers?.authorization;
+  if (!authHeader) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  const token = authHeader.split(" ")[1];
+  if (!token) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  console.log(token);
+
+  try {
+    const { payload } = await jwtVerify(token, JWKS)
+    console.log(payload);
+    req.user = payload;
+    next()
+  } catch (error) {
+    return res.status(403).json({ message: 'Forbidden' });
+  }
+
+};
+
+// verifyAdmin middleware
+const verifyAdmin = (req, res, next) => {
+  if (req.user.role !== "admin") {
+    return res.status(403).send({
+      message: "Forbidden Access",
+    });
+  }
+
+  next();
+};
+
+
 // async function run() {
 //   try {
 //     // Connect the client to the server	(optional starting in v4.7)
 //     await client.connect();
-    // Send a ping to confirm a successful connection
-    // await client.db("admin").command({ ping: 1 });
-    // console.log("Pinged your deployment. You successfully connected to MongoDB!");
+// Send a ping to confirm a successful connection
+// await client.db("admin").command({ ping: 1 });
+// console.log("Pinged your deployment. You successfully connected to MongoDB!");
 //   } finally {
 //     // Ensures that the client will close when you finish/error
 //     // await client.close();
@@ -52,7 +92,7 @@ const fundingCollection = database.collection('funding_requests');
 
 
 //donation request related apis
-app.post("/donation-requests", async (req, res) => {
+app.post("/donation-requests", verifyToken, async (req, res) => {
   const donationRequest = {
     ...req.body,
     status: "pending",
@@ -69,14 +109,14 @@ app.post("/donation-requests", async (req, res) => {
 
 
 // details page api
-app.get("/donation-requests/:id", async (req, res) => {
+app.get("/donation-requests/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
   const donationRequest = await bloodRequestCollection.findOne({ _id: new ObjectId(id) });
   res.send(donationRequest);
 });
 
 // edit-request api
-app.patch("/donation-requests/:id", async (req, res) => {
+app.patch("/donation-requests/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
 
   const updatedDoc = {
@@ -104,7 +144,7 @@ app.patch("/donation-requests/:id", async (req, res) => {
   });
 });
 
-app.patch("/donation-requests/:id/donate", async (req, res) => {
+app.patch("/donation-requests/:id/donate", verifyToken, async (req, res) => {
   const { id } = req.params;
   const { donorName, donorEmail, status } = req.body;
 
@@ -125,7 +165,7 @@ app.patch("/donation-requests/:id/donate", async (req, res) => {
 });
 
 //
-app.patch("/donation-requests/:id/status", async (req, res) => {
+app.patch("/donation-requests/:id/status", verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -150,11 +190,11 @@ app.patch("/donation-requests/:id/status", async (req, res) => {
 });
 
 // Get logged-in user's requests & filter by status with pagination
-app.get("/my-donation-requests", async (req, res) => {
+app.get("/my-donation-requests", verifyToken, async (req, res) => {
   const { email, status = "all", page = 1, limit = 10 } = req.query;
 
   const query = {
-    requesterEmail: email,
+    requesterEmail: req.user.email,
   };
 
   if (status !== "all") {
@@ -182,12 +222,13 @@ app.get("/my-donation-requests", async (req, res) => {
 });
 
 // delete donation request
-app.delete("/donation-requests/:id", async (req, res) => {
+app.delete("/donation-requests/:id", verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
 
     const query = {
       _id: new ObjectId(id),
+      requesterEmail: req.user.email,
     };
 
     const result = await bloodRequestCollection.deleteOne(query);
@@ -280,7 +321,7 @@ app.post("/user", async (req, res) => {
 });
 
 // 1. get all users data with status filter
-app.get("/user", async (req, res) => {
+app.get("/user", verifyToken, verifyAdmin, async (req, res) => {
   const { status = "all" } = req.query;
 
   const query = {};
@@ -302,7 +343,7 @@ app.get("/user", async (req, res) => {
 });
 
 // 2. block, unblock user
-app.patch("/user/:id/status", async (req, res) => {
+app.patch("/user/:id/status", verifyToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const { banned } = req.body;
 
@@ -320,8 +361,29 @@ app.patch("/user/:id/status", async (req, res) => {
   });
 });
 
+//
+app.patch("/users/profile", verifyToken, async (req, res) => {
+  const email = req.user.email;
+
+  const { name, bloodGroup, district, upazila } = req.body;
+
+  const result = await usersCollection.updateOne(
+    { email: req.user.email },
+    {
+      $set: {
+        name,
+        bloodGroup,
+        district,
+        upazila,
+      },
+    }
+  );
+
+  res.send(result);
+});
+
 // 3.update users role
-app.patch("/user/:id/role", async (req, res) => {
+app.patch("/user/:id/role", verifyToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const { role } = req.body;
 
@@ -372,7 +434,7 @@ app.post("/fundings", async (req, res) => {
 });
 
 // get all funding requests
-app.get("/fundings", async (req, res) => {
+app.get("/fundings", verifyToken, async (req, res) => {
   const result = await fundingCollection
     .find()
     .sort({ createdAt: -1 })
@@ -382,7 +444,7 @@ app.get("/fundings", async (req, res) => {
   res.send(result);
 });
 
-app.get("/statistics", async (req, res) => {
+app.get("/statistics", verifyToken, async (req, res) => {
 
   const totalDonors = await fundingCollection.countDocuments();
 
@@ -408,7 +470,7 @@ app.get("/statistics", async (req, res) => {
 });
 
 // payments data
-app.post("/payments/verify", async (req, res) => {
+app.post("/payments/verify", verifyToken, async (req, res) => {
   try {
     const { sessionId } = req.body;
 
