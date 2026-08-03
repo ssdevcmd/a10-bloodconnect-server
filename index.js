@@ -362,7 +362,7 @@ app.patch("/user/:id/status", verifyToken, verifyAdmin, async (req, res) => {
 });
 
 //
-app.patch("/users/profile", verifyToken, async (req, res) => {
+app.patch("/user/profile", verifyToken, async (req, res) => {
   const email = req.user.email;
 
   const { name, bloodGroup, district, upazila } = req.body;
@@ -380,6 +380,8 @@ app.patch("/users/profile", verifyToken, async (req, res) => {
   );
 
   res.send(result);
+  console.log(req.user);
+console.log(result);
 });
 
 // 3.update users role
