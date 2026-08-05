@@ -288,6 +288,7 @@ app.get("/dashboard-stats", async (req, res) => {
 
 //get all donation requests with status filter
 app.get("/donation-requests", async (req, res) => {
+  const { page = 1, limit = 9 } = req.query;
   const { status } = req.query;
 
   const query = {};
@@ -295,13 +296,25 @@ app.get("/donation-requests", async (req, res) => {
   if (status && status !== "all") {
     query.status = status;
   }
+  
+  const currentPage = parseInt(page);
+  const pageSize = parseInt(limit);
+
+  const total = await bloodRequestCollection.countDocuments(query);
 
   const result = await bloodRequestCollection
     .find(query)
     .sort({ createdAt: -1 })
+    .skip((currentPage - 1) * pageSize)
+    .limit(pageSize)
     .toArray();
 
-  res.send(result);
+  res.send({
+    requests: result,
+    total,
+    currentPage,
+    totalPages: Math.ceil(total / pageSize),
+  });
 });
 
 
@@ -362,13 +375,22 @@ app.patch("/user/:id/status", verifyToken, verifyAdmin, async (req, res) => {
 });
 
 //
+
+app.get("/user/profile", verifyToken, async (req, res) => {
+  const user = await usersCollection.findOne({
+    email: req.user.email,
+  });
+
+  res.send(user);
+});
+
 app.patch("/user/profile", verifyToken, async (req, res) => {
   const email = req.user.email;
 
   const { name, bloodGroup, district, upazila } = req.body;
 
   const result = await usersCollection.updateOne(
-    { email: req.user.email },
+    { email },
     {
       $set: {
         name,
@@ -379,9 +401,10 @@ app.patch("/user/profile", verifyToken, async (req, res) => {
     }
   );
 
+  console.log("Email:", email);
+  console.log(result);
+
   res.send(result);
-  console.log(req.user);
-console.log(result);
 });
 
 // 3.update users role
